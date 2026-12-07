@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Exam Revision Hub</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <span class="brand-mark">R</span>
+        <span id="siteTitle">Exam Revision Hub</span>
+      </a>
+      <div class="topbar-actions">
+        <button id="themeToggle" class="btn btn-sm" type="button">Dark Mode</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <!-- Sample Data Notice (auto-hidden when real timetable & slides are added) -->
+    <div id="sampleBanner" class="sample-banner" style="display: none;">
+      <div>
+        <strong>Sample Layout Preview:</strong> These subjects are placeholders to show how your revision hub is organized. Upload your exam timetable and slides whenever you're ready to populate your real subjects.
+      </div>
+    </div>
+
+    <!-- Motivational Quote Banner -->
+    <section class="motivation-card" aria-label="Daily Motivation">
+      <div>
+        <div class="motivation-label">Daily Motivation</div>
+        <p id="quoteText" class="motivation-quote"></p>
+        <div id="quoteAuthor" class="motivation-author"></div>
+      </div>
+      <button id="nextQuoteBtn" class="btn btn-sm" type="button">New Quote</button>
+    </section>
+
+    <!-- Study Overview Stats -->
+    <section class="stats-grid" aria-label="Revision Overview">
+      <div class="stat-card">
+        <div class="stat-label">Next Exam</div>
+        <div id="statNextExam" class="stat-value">—</div>
+        <div id="statNextExamSub" class="stat-sub">No upcoming exams</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Subjects</div>
+        <div id="statTotalSubjects" class="stat-value">0</div>
+        <div id="statUpcomingCount" class="stat-sub">0 upcoming</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Slides Reviewed</div>
+        <div id="statSlides" class="stat-value">0 / 0</div>
+        <div id="statSlidesSub" class="stat-sub">0% complete</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Exercises Mastered</div>
+        <div id="statExercises" class="stat-value">0 / 0</div>
+        <div id="statExercisesSub" class="stat-sub">0% complete</div>
+      </div>
+    </section>
+
+    <!-- Subject Directory & Exam Schedule -->
+    <section aria-label="Subjects and Exam Schedule">
+      <div class="section-header">
+        <h1 class="section-title">Subjects &amp; Exam Schedule</h1>
+        <div class="toolbar-group">
+          <input
+            id="searchInput"
+            class="input-control"
+            type="search"
+            placeholder="Filter subjects..."
+            aria-label="Filter subjects"
+          >
+          <select id="sortSelect" class="select-control" aria-label="Sort subjects">
+            <option value="date">Sort: Exam Date</option>
+            <option value="progress">Sort: Least Revised</option>
+            <option value="name">Sort: Name (A–Z)</option>
+          </select>
+          <div class="segmented" role="tablist" aria-label="Display view">
+            <button id="viewCardsBtn" class="active" type="button">Cards</button>
+            <button id="viewTableBtn" type="button">Timetable</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="subjectsContainer"></div>
+    </section>
+  </main>
+
+  <script src="data/quotes.js"></script>
+  <script src="data/mech-2020.js"></script>
+  <script src="data/math-2011.js"></script>
+  <script src="data/mech-2310.js"></script>
+  <script src="data/phys-1003.js"></script>
+  <script src="data/elec-2420.js"></script>
+  <script src="data/subjects.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Subject Revision — Exam Revision Hub</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <span class="brand-mark">R</span>
+        <span>Exam Revision Hub</span>
+      </a>
+      <div class="topbar-actions">
+        <select id="subjectSwitcher" class="select-control" aria-label="Switch subject"></select>
+        <button id="themeToggle" class="btn btn-sm" type="button">Dark Mode</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container page-main" id="subjectRoot">
+    <!-- Rendered dynamically by js/subject.js -->
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script src="data/mech-2020.js"></script>
+  <script src="data/math-2011.js"></script>
+  <script src="data/mech-2310.js"></script>
+  <script src="data/phys-1003.js"></script>
+  <script src="data/elec-2420.js"></script>
+  <script src="data/formulas.js"></script>
+  <script src="data/subjects.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/subject.js"></script>
+</body>
+</html>
