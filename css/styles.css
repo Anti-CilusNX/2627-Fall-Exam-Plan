@@ -1212,17 +1212,7 @@ button, select, input {
   }
 }
 
-@media print {
-  .topbar, .tabs-bar, .formula-toolbar, .breadcrumb {
-    display: none !important;
-  }
-  .formula-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-  body {
-    background: #ffffff;
-  }
-}
+/* Print overrides consolidated at bottom of stylesheet */
 
 /* ==========================================================================
    Detailed Notes & Written Practice Paper Tabs
@@ -1307,13 +1297,34 @@ button, select, input {
   margin-top: 6px;
 }
 
-.svg-figure {
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
+.svg-figure,
+.paper-solution-body .svg-figure {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
   border-radius: var(--radius-sm);
   padding: 16px;
   text-align: center;
   overflow-x: auto;
+  color: #0f172a;
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --border: #cbd5e1;
+}
+
+[data-theme="dark"] .svg-figure,
+[data-theme="dark"] .paper-solution-body .svg-figure {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --border: #cbd5e1;
 }
 
 .svg-figure svg {
@@ -1326,7 +1337,7 @@ button, select, input {
 .svg-caption {
   margin-top: 10px;
   font-size: 0.82rem;
-  color: var(--text-muted);
+  color: #334155;
   font-style: italic;
 }
 
@@ -1603,5 +1614,307 @@ button, select, input {
   }
   .subjects-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Simultaneous Bilingual Rendering, Useful Info, Deduction Rules & Sketch Pad
+   ========================================================================== */
+
+.bilingual-stack {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  vertical-align: top;
+}
+
+.bilingual-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bilingual-en {
+  display: block;
+}
+
+.bilingual-zh {
+  display: block;
+  font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Heiti TC", var(--font-sans);
+  color: var(--text-secondary);
+  font-size: 0.94em;
+  line-height: 1.62;
+}
+
+.note-chapter-title .bilingual-zh,
+.paper-q-title .bilingual-zh {
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.toc-list a .bilingual-zh {
+  font-size: 0.88em;
+}
+
+.badge .bilingual-stack {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.badge .bilingual-zh {
+  font-size: 0.92em;
+  color: inherit;
+  opacity: 0.9;
+}
+
+.svg-caption .bilingual-zh {
+  color: #475569;
+  font-style: normal;
+}
+
+/* Useful Information & Reference Tables Panel */
+.useful-info-panel {
+  background: var(--surface);
+  border: 1px solid var(--primary-border);
+  border-left: 4px solid var(--primary);
+  border-radius: var(--radius-md);
+  margin-bottom: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.useful-info-panel summary {
+  list-style: none;
+  padding: 13px 18px;
+  font-weight: 700;
+  font-size: 0.94rem;
+  color: var(--primary);
+  cursor: pointer;
+  background: var(--primary-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.useful-info-panel summary::-webkit-details-marker {
+  display: none;
+}
+
+.useful-info-body {
+  padding: 16px 20px;
+  border-top: 1px solid var(--primary-border);
+  font-size: 0.89rem;
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.useful-info-list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.useful-info-list li + li {
+  margin-top: 5px;
+}
+
+.useful-info-raw {
+  overflow-x: auto;
+}
+
+.useful-info-raw table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  margin: 8px 0;
+}
+
+.useful-info-raw th,
+.useful-info-raw td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.useful-info-raw th {
+  background: var(--surface-subtle);
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Mandatory Deduction Rules Warning Callout */
+.deduction-rules-box {
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  border-left: 4px solid var(--danger);
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.deduction-rules-box h4 {
+  margin: 0 0 8px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--danger);
+}
+
+.deduction-rules-box ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.deduction-rules-box li + li {
+  margin-top: 6px;
+}
+
+.paper-section-instructions {
+  margin: -4px 0 14px;
+  padding: 8px 12px;
+  font-size: 0.87rem;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+/* Countdown Timer Warning & Expired States */
+.paper-timer-box.timer-warning {
+  background: var(--warning-soft);
+  border-color: var(--warning-border);
+}
+
+#paperTimerDisplay.timer-warning {
+  color: var(--warning);
+}
+
+.paper-timer-box.timer-expired {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+
+#paperTimerDisplay.timer-expired {
+  color: var(--danger);
+}
+
+/* Interactive Graph / Waveform / FBD Sketch Pad */
+.sketch-pad-wrap {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.sketch-pad-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sketch-pad-prompt {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sketch-pad-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sketch-color-btn.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.sketch-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 760 / 300;
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.24) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.24) 1px, transparent 1px);
+  background-size: 20px 20px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* Print Styles (Reset Dark Mode & Collapse Sidebar/Controls) */
+@media print {
+  :root,
+  [data-theme="dark"] {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-subtle: #f8fafc;
+    --border: #cbd5e1;
+    --border-strong: #94a3b8;
+    --text: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+    --primary: #2563eb;
+    --primary-soft: #eff6ff;
+    --primary-border: #bfdbfe;
+    --success: #16a34a;
+    --success-soft: #f0fdf4;
+    --success-border: #bbf7d0;
+    --warning: #d97706;
+    --warning-soft: #fffbeb;
+    --warning-border: #fde68a;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --danger-border: #fecaca;
+    --shadow-sm: none;
+    --shadow-md: none;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .topbar,
+  .tabs-bar,
+  .formula-toolbar,
+  .breadcrumb,
+  .toc-card,
+  .paper-timer-box,
+  .btn,
+  .sketch-pad-toolbar {
+    display: none !important;
+  }
+
+  .summary-layout {
+    grid-template-columns: 1fr !important;
+  }
+
+  .formula-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .paper-question-card,
+  .note-chapter,
+  .svg-figure {
+    break-inside: avoid;
+    box-shadow: none !important;
   }
 }

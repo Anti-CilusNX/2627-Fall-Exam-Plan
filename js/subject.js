@@ -31,8 +31,79 @@
   let paperTimerRunning = false;
   const paperScores = {}; // { [questionId]: number }
   const paperMcqPicked = {}; // { [questionId]: optIdx }
+  const paperSketches = {}; // { [questionId]: dataUrl }
+  const sketchColors = {}; // { [questionId]: hexColor }
   const mcqAttempted = {}; // { [questionId]: selectedIndex }
   const flashcardRevealed = {}; // { [questionId]: boolean }
+
+  function getPaperStorageKey() {
+    return subject ? `exam_revision_hub_paper_${subject.id}` : null;
+  }
+
+  function loadPaperState() {
+    const key = getPaperStorageKey();
+    if (!key) return;
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.scores === "object" && parsed.scores !== null) {
+        Object.keys(parsed.scores).forEach(k => {
+          if (parsed.scores[k] !== "" && parsed.scores[k] !== null && parsed.scores[k] !== undefined) {
+            const n = Number(parsed.scores[k]);
+            if (!Number.isNaN(n)) paperScores[k] = n;
+          }
+        });
+      }
+      if (parsed && typeof parsed.mcqPicked === "object" && parsed.mcqPicked !== null) {
+        Object.keys(parsed.mcqPicked).forEach(k => {
+          const n = Number(parsed.mcqPicked[k]);
+          if (!Number.isNaN(n)) paperMcqPicked[k] = n;
+        });
+      }
+    } catch {
+      // Ignore storage / parse errors
+    }
+  }
+
+  function savePaperState() {
+    const key = getPaperStorageKey();
+    if (!key) return;
+    try {
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          scores: paperScores,
+          mcqPicked: paperMcqPicked
+        })
+      );
+    } catch {
+      // Ignore storage quota / private mode errors
+    }
+  }
+
+  function stopPaperTimer() {
+    if (paperTimerInterval !== null) {
+      clearInterval(paperTimerInterval);
+      paperTimerInterval = null;
+    }
+    paperTimerRunning = false;
+  }
+
+  function updateTimerDisplay() {
+    const disp = document.getElementById("paperTimerDisplay");
+    if (!disp || paperSecondsLeft === null) return;
+    disp.textContent = formatTimer(paperSecondsLeft);
+    const isWarning = paperSecondsLeft > 0 && paperSecondsLeft < 600;
+    const isExpired = paperSecondsLeft <= 0;
+    disp.classList.toggle("timer-warning", isWarning);
+    disp.classList.toggle("timer-expired", isExpired);
+    const box = disp.closest(".paper-timer-box");
+    if (box) {
+      box.classList.toggle("timer-warning", isWarning);
+      box.classList.toggle("timer-expired", isExpired);
+    }
+  }
 
   function encodeFilePath(path) {
     return String(path || "")
@@ -56,30 +127,140 @@
     return `<span class="formula-math-fallback">${escapeHtml(tex)}</span>`;
   }
 
-  // Renders prose containing $$display math$$ and $inline math$ with KaTeX safely
+  // Renders prose containing $$display math$$ and $inline math$ with KaTeX safely,
+  // protecting escaped \$ currency symbols before math delimiter scanning.
   function renderRichText(text) {
     const raw = String(text ?? "");
     const tokens = [];
+    // Protect escaped \$ before scanning math delimiters
+    let processed = raw.replace(/\\\$/g, "@@ESCAPED_DOLLAR@@");
     // Extract display math $$...$$ first, then inline $...$
-    let processed = raw.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
+    processed = processed.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
       const idx = tokens.length;
-      tokens.push({ tex: tex.trim(), display: true });
+      tokens.push({ tex: tex.replace(/@@ESCAPED_DOLLAR@@/g, "\\$").trim(), display: true });
       return `@@MATH_${idx}@@`;
     });
     processed = processed.replace(/\$([^$\n]+?)\$/g, (_, tex) => {
       const idx = tokens.length;
-      tokens.push({ tex: tex.trim(), display: false });
+      tokens.push({ tex: tex.replace(/@@ESCAPED_DOLLAR@@/g, "\\$").trim(), display: false });
       return `@@MATH_${idx}@@`;
     });
     let safe = escapeHtml(processed);
     // Support simple **bold** formatting
     safe = safe.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    // Restore escaped \$ in prose as literal $
+    safe = safe.replace(/@@ESCAPED_DOLLAR@@/g, () => "$");
     // Restore rendered LaTeX tokens
     safe = safe.replace(/@@MATH_(\d+)@@/g, (_, idxStr) => {
       const tok = tokens[Number(idxStr)];
       return tok ? renderLatex(tok.tex, tok.display) : "";
     });
     return safe;
+  }
+
+  // Renders trusted preformatted HTML (such as usefulInfoHtml tables) while still compiling $...$ / $$...$$ with KaTeX
+  function renderTrustedHtmlWithMath(html) {
+    const raw = String(html ?? "");
+    const tokens = [];
+    let processed = raw.replace(/\\\$/g, "@@ESCAPED_DOLLAR@@");
+    processed = processed.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
+      const idx = tokens.length;
+      tokens.push({ tex: tex.replace(/@@ESCAPED_DOLLAR@@/g, "\\$").trim(), display: true });
+      return `@@MATH_${idx}@@`;
+    });
+    processed = processed.replace(/\$([^$\n]+?)\$/g, (_, tex) => {
+      const idx = tokens.length;
+      tokens.push({ tex: tex.replace(/@@ESCAPED_DOLLAR@@/g, "\\$").trim(), display: false });
+      return `@@MATH_${idx}@@`;
+    });
+    processed = processed.replace(/@@ESCAPED_DOLLAR@@/g, () => "$");
+    return processed.replace(/@@MATH_(\d+)@@/g, (_, idxStr) => {
+      const tok = tokens[Number(idxStr)];
+      return tok ? renderLatex(tok.tex, tok.display) : "";
+    });
+  }
+
+  // Renders simultaneous EN + Traditional Chinese bilingual values or plain strings
+  function renderBilingual(val, opts) {
+    if (val === null || val === undefined || val === "") return "";
+    if (typeof val === "string" || typeof val === "number") {
+      return renderRichText(String(val));
+    }
+    if (typeof val === "object") {
+      const en = val.en !== undefined && val.en !== null ? String(val.en) : "";
+      const zh = val.zh !== undefined && val.zh !== null ? String(val.zh) : "";
+      const tag = opts && opts.block ? "div" : "span";
+      const cls = opts && opts.block ? "bilingual-block" : "bilingual-stack";
+      const enHtml = en ? `<span class="bilingual-en">${renderRichText(en)}</span>` : "";
+      const zhHtml = zh ? `<span class="bilingual-zh" lang="zh-Hant">${renderRichText(zh)}</span>` : "";
+      return `<${tag} class="${cls}">${enHtml}${zhHtml}</${tag}>`;
+    }
+    return renderRichText(String(val));
+  }
+
+  // Recursively extracts plain text from strings, arrays, or bilingual {en, zh} objects for search
+  function flattenText(val) {
+    if (val === null || val === undefined) return "";
+    if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+      return String(val);
+    }
+    if (Array.isArray(val)) {
+      return val.map(flattenText).join(" ");
+    }
+    if (typeof val === "object") {
+      return Object.values(val).map(flattenText).join(" ");
+    }
+    return "";
+  }
+
+  // Normalizes both legacy Array and new Object shapes for practicePaper.mcqSection
+  function normalizeMcqSection(paper) {
+    const raw = paper && paper.mcqSection;
+    if (!raw) {
+      return { items: [], title: "", instructions: "", marksPerQuestion: 2, totalMcqMarks: 0 };
+    }
+    const isArr = Array.isArray(raw);
+    const rawQuestions = isArr ? raw : (raw.questions || []);
+    const marksPerQ = isArr ? undefined : raw.marksPerQuestion;
+    const items = rawQuestions.map((q, idx) => ({
+      id: q.id,
+      number: q.number ?? idx + 1,
+      topic: q.topic || ("Question " + (q.number ?? idx + 1)),
+      marks: q.marks ?? marksPerQ ?? 2,
+      stem: q.stem ?? q.question ?? "",
+      options: q.options || [],
+      correctIndex: q.correctIndex ?? q.answerIndex,
+      explanation: q.explanation || ""
+    }));
+    const sumMarks = items.reduce((s, q) => s + (Number(q.marks) || 0), 0);
+    const totalMcqMarks = paper.mcqMarks ?? sumMarks;
+    return {
+      items,
+      title: isArr ? "" : (raw.title || ""),
+      instructions: isArr ? "" : (raw.instructions || ""),
+      marksPerQuestion: marksPerQ ?? 2,
+      totalMcqMarks
+    };
+  }
+
+  // Sums ONLY question IDs belonging to the active subject's paper
+  function getScopedPaperScore(paper) {
+    if (!paper) return 0;
+    const validIds = new Set();
+    normalizeMcqSection(paper).items.forEach(q => {
+      if (q.id) validIds.add(q.id);
+    });
+    (paper.questions || []).forEach(q => {
+      if (q.id) validIds.add(q.id);
+    });
+    let total = 0;
+    validIds.forEach(id => {
+      if (paperScores[id] !== undefined && paperScores[id] !== "") {
+        const n = Number(paperScores[id]);
+        if (!Number.isNaN(n)) total += n;
+      }
+    });
+    return total;
   }
 
   function formatTimer(totalSec) {
@@ -104,6 +285,7 @@
       .join("");
 
     switcher.addEventListener("change", e => {
+      stopPaperTimer();
       window.location.href = `subject.html?id=${encodeURIComponent(e.target.value)}`;
     });
   }
@@ -177,7 +359,9 @@
     const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
     const notesCount = (studyMod.detailedNotes || []).length;
     const formulaCount = ((window.SUBJECT_FORMULAS && window.SUBJECT_FORMULAS[subject.id]) || []).length;
-    const paperCount = (studyMod.practicePaper?.questions || []).length + (studyMod.practicePaper?.mcqSection?.length || 0);
+    const paperCount =
+      (studyMod.practicePaper?.questions || []).length +
+      normalizeMcqSection(studyMod.practicePaper).items.length;
     const exCount = (subject.exercises || []).length;
 
     return `
@@ -497,21 +681,22 @@
     const nq = notesQuery.trim().toLowerCase();
     const filtered = chapters.filter(ch => {
       if (!nq) return true;
-      const blob = [
+      const blob = flattenText([
         ch.title,
         ch.subtitle,
-        ...(ch.concepts || []),
-        ...(ch.methodSteps || []),
-        ch.workedExample?.problem || "",
-        ...(ch.examTraps || [])
-      ]
-        .join(" ")
-        .toLowerCase();
+        ch.concepts,
+        ch.diagramCaption,
+        ch.methodSteps,
+        ch.workedExample?.problem,
+        ch.workedExample?.steps,
+        ch.workedExample?.answer,
+        ch.examTraps
+      ]).toLowerCase();
       return blob.includes(nq);
     });
 
     const tocHtml = filtered
-      .map(ch => `<li><a href="#${escapeHtml(ch.id)}">${escapeHtml(ch.title)}</a></li>`)
+      .map(ch => `<li><a href="#${escapeHtml(ch.id)}">${renderBilingual(ch.title)}</a></li>`)
       .join("");
 
     const chaptersHtml = filtered.length
@@ -521,8 +706,8 @@
               <details class="note-chapter" id="${escapeHtml(ch.id)}" open>
                 <summary>
                   <div>
-                    <div class="note-chapter-title">${escapeHtml(ch.title)}</div>
-                    ${ch.subtitle ? `<div class="note-chapter-sub">${escapeHtml(ch.subtitle)}</div>` : ""}
+                    <div class="note-chapter-title">${renderBilingual(ch.title)}</div>
+                    ${ch.subtitle ? `<div class="note-chapter-sub">${renderBilingual(ch.subtitle)}</div>` : ""}
                   </div>
                   <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 500;">Toggle</span>
                 </summary>
@@ -532,7 +717,7 @@
                       ? `
                         <div class="note-block">
                           <h4>Core Concepts &amp; Intuition</h4>
-                          ${ch.concepts.map(p => `<p>${renderRichText(p)}</p>`).join("")}
+                          ${ch.concepts.map(p => `<p>${renderBilingual(p)}</p>`).join("")}
                         </div>
                       `
                       : ""
@@ -542,7 +727,7 @@
                       ? `
                         <figure class="svg-figure" style="margin: 0;">
                           ${ch.diagramSvg}
-                          ${ch.diagramCaption ? `<figcaption class="svg-caption">${escapeHtml(ch.diagramCaption)}</figcaption>` : ""}
+                          ${ch.diagramCaption ? `<figcaption class="svg-caption">${renderBilingual(ch.diagramCaption)}</figcaption>` : ""}
                         </figure>
                       `
                       : ""
@@ -552,7 +737,7 @@
                       ? `
                         <div class="note-block">
                           <h4>Step-by-Step Solving Method</h4>
-                          <ol>${ch.methodSteps.map(s => `<li>${renderRichText(s)}</li>`).join("")}</ol>
+                          <ol>${ch.methodSteps.map(s => `<li>${renderBilingual(s)}</li>`).join("")}</ol>
                         </div>
                       `
                       : ""
@@ -562,13 +747,13 @@
                       ? `
                         <div class="worked-example-box">
                           <h4>Worked Example</h4>
-                          <div class="worked-example-problem">${renderRichText(ch.workedExample.problem)}</div>
+                          <div class="worked-example-problem">${renderBilingual(ch.workedExample.problem)}</div>
                           <ol class="worked-example-steps">
-                            ${(ch.workedExample.steps || []).map(st => `<li>${renderRichText(st)}</li>`).join("")}
+                            ${(ch.workedExample.steps || []).map(st => `<li>${renderBilingual(st)}</li>`).join("")}
                           </ol>
                           ${
                             ch.workedExample.answer
-                              ? `<div class="worked-example-answer">Final Answer: ${renderRichText(ch.workedExample.answer)}</div>`
+                              ? `<div class="worked-example-answer">Final Answer: ${renderBilingual(ch.workedExample.answer)}</div>`
                               : ""
                           }
                         </div>
@@ -580,7 +765,7 @@
                       ? `
                         <div class="traps-box">
                           <h4>Common Exam Traps to Avoid</h4>
-                          <ul>${ch.examTraps.map(t => `<li>${renderRichText(t)}</li>`).join("")}</ul>
+                          <ul>${ch.examTraps.map(t => `<li>${renderBilingual(t)}</li>`).join("")}</ul>
                         </div>
                       `
                       : ""
@@ -726,6 +911,39 @@
   }
 
   // -------------------- TAB 5: WRITTEN PRACTICE PAPER --------------------
+  function renderMcqCardInner(q, idx) {
+    const picked = paperMcqPicked[q.id];
+    const hasPicked = picked !== undefined;
+    const opts = (q.options || [])
+      .map((opt, optIdx) => {
+        let cls = "mcq-option";
+        if (hasPicked) {
+          if (optIdx === q.correctIndex) cls += " correct";
+          else if (optIdx === picked) cls += " wrong";
+        }
+        return `
+          <button type="button" class="${cls}" data-paper-mcq="${escapeHtml(q.id)}" data-opt-idx="${optIdx}">
+            <strong>${String.fromCharCode(65 + optIdx)}.</strong> ${renderBilingual(opt)}
+          </button>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="paper-q-head">
+        <h3 class="paper-q-title">A${q.number ?? idx + 1}. ${renderBilingual(q.topic)}</h3>
+        <span class="badge badge-neutral">${q.marks} marks</span>
+      </div>
+      <p class="paper-q-stem">${renderBilingual(q.stem)}</p>
+      <div class="mcq-options">${opts}</div>
+      ${
+        hasPicked && q.explanation
+          ? `<div class="explanation-box"><strong>Solution:</strong> ${renderBilingual(q.explanation)}</div>`
+          : ""
+      }
+    `;
+  }
+
   function renderPracticePaperTab() {
     const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
     const paper = studyMod.practicePaper;
@@ -742,77 +960,115 @@
       paperSecondsLeft = (paper.durationMinutes || 120) * 60;
     }
 
-    const totalAchieved = Object.values(paperScores).reduce((a, b) => a + (Number(b) || 0), 0);
+    const totalAchieved = getScopedPaperScore(paper);
+    const mcq = normalizeMcqSection(paper);
+
+    // Optional Useful Information & Reference Tables box
+    let usefulInfoHtml = "";
+    const hasUsefulList = Array.isArray(paper.usefulInfo) && paper.usefulInfo.length > 0;
+    const hasUsefulRaw = Boolean(paper.usefulInfoHtml);
+    if (hasUsefulList || hasUsefulRaw) {
+      usefulInfoHtml = `
+        <details class="useful-info-panel" data-persist-id="useful-info">
+          <summary>Useful Information &amp; Reference Tables / 參考公式及常數</summary>
+          <div class="useful-info-body">
+            ${
+              hasUsefulList
+                ? `<ul class="useful-info-list">${paper.usefulInfo.map(line => `<li>${renderBilingual(line)}</li>`).join("")}</ul>`
+                : ""
+            }
+            ${hasUsefulRaw ? `<div class="useful-info-raw">${renderTrustedHtmlWithMath(paper.usefulInfoHtml)}</div>` : ""}
+          </div>
+        </details>
+      `;
+    }
+
+    // Optional Deduction Rules warning banner
+    let deductionHtml = "";
+    if (Array.isArray(paper.deductionRules) && paper.deductionRules.length > 0) {
+      deductionHtml = `
+        <div class="deduction-rules-box" role="note">
+          <h4>Mandatory Marking &amp; Deduction Rules</h4>
+          <ul>
+            ${paper.deductionRules.map(rule => `<li>${renderBilingual(rule)}</li>`).join("")}
+          </ul>
+        </div>
+      `;
+    }
 
     // Optional Section A (MCQs — ONLY for PHYS 1003)
     let mcqHtml = "";
-    if (paper.mcqSection && paper.mcqSection.length) {
-      const mcqCards = paper.mcqSection
-        .map((q, idx) => {
-          const picked = paperMcqPicked[q.id];
-          const hasPicked = picked !== undefined;
-          const opts = (q.options || [])
-            .map((opt, optIdx) => {
-              let cls = "mcq-option";
-              if (hasPicked) {
-                if (optIdx === q.answerIndex) cls += " correct";
-                else if (optIdx === picked) cls += " wrong";
-              }
-              return `
-                <button type="button" class="${cls}" data-paper-mcq="${escapeHtml(q.id)}" data-opt-idx="${optIdx}">
-                  <strong>${String.fromCharCode(65 + optIdx)}.</strong> ${renderRichText(opt)}
-                </button>
-              `;
-            })
-            .join("");
-
-          return `
-            <article class="paper-question-card">
-              <div class="paper-q-head">
-                <h3 class="paper-q-title">A${idx + 1}. ${escapeHtml(q.topic)}</h3>
-                <span class="badge badge-neutral">${q.marks} marks</span>
-              </div>
-              <p class="paper-q-stem">${renderRichText(q.question)}</p>
-              <div class="mcq-options">${opts}</div>
-              ${
-                hasPicked && q.explanation
-                  ? `<div class="explanation-box"><strong>Solution:</strong> ${renderRichText(q.explanation)}</div>`
-                  : ""
-              }
+    if (mcq.items.length > 0) {
+      const mcqCards = mcq.items
+        .map(
+          (q, idx) => `
+            <article class="paper-question-card" data-paper-mcq-card="${escapeHtml(q.id)}">
+              ${renderMcqCardInner(q, idx)}
             </article>
-          `;
-        })
+          `
+        )
         .join("");
 
+      const secATitle = mcq.title
+        ? renderBilingual(mcq.title)
+        : `Section A: Multiple-Choice Questions (${mcq.totalMcqMarks} Marks)`;
+      const writtenMarks = (paper.questions || []).reduce((s, q) => s + (Number(q.marks) || 0), 0);
+      const secBMarks = paper.totalMarks ? paper.totalMarks - mcq.totalMcqMarks : writtenMarks;
+
       mcqHtml = `
-        <div class="paper-section-banner">Section A: Multiple-Choice Questions (${paper.mcqMarks || 24} Marks)</div>
+        <div class="paper-section-banner">${secATitle}</div>
+        ${mcq.instructions ? `<p class="paper-section-instructions">${renderBilingual(mcq.instructions)}</p>` : ""}
         ${mcqCards}
-        <div class="paper-section-banner">Section B: Written Calculation &amp; Sketching Questions (${(paper.totalMarks || 100) - (paper.mcqMarks || 24)} Marks)</div>
+        <div class="paper-section-banner">Section B: Written Calculation &amp; Sketching Questions (${secBMarks} Marks)</div>
       `;
     }
 
     const writtenHtml = (paper.questions || [])
-      .map(q => {
-        const curScore = paperScores[q.id] ?? "";
+      .map((q, qIdx) => {
+        const curScore = paperScores[q.id] !== undefined ? paperScores[q.id] : "";
+        const qNum = q.number ?? qIdx + 1;
         const partsHtml = (q.parts || [])
           .map(
             p => `
               <li class="paper-part-item">
                 <span class="paper-part-label">${escapeHtml(p.label)}</span>
-                <span style="flex: 1;">${renderRichText(p.text)}</span>
+                <span style="flex: 1;">${renderBilingual(p.text)}</span>
                 <span class="paper-part-marks">[${p.marks} marks]</span>
               </li>
             `
           )
           .join("");
 
+        const showSketchPad = q.type === "graph" || Boolean(q.sketchPrompt);
+        const activeColor = sketchColors[q.id] || "#0f172a";
+        const sketchPadHtml = showSketchPad
+          ? `
+            <div class="sketch-pad-wrap" data-sketch-wrap="${escapeHtml(q.id)}">
+              <div class="sketch-pad-header">
+                <span class="sketch-pad-prompt">${
+                  q.sketchPrompt
+                    ? renderBilingual(q.sketchPrompt)
+                    : "Sketch Pad — Draw your FBD, graph, waveform, or region below:"
+                }</span>
+                <div class="sketch-pad-toolbar">
+                  <button type="button" class="btn btn-sm sketch-color-btn ${activeColor === "#0f172a" ? "active" : ""}" data-sketch-q="${escapeHtml(q.id)}" data-sketch-color="#0f172a">Ink</button>
+                  <button type="button" class="btn btn-sm sketch-color-btn ${activeColor === "#2563eb" ? "active" : ""}" data-sketch-q="${escapeHtml(q.id)}" data-sketch-color="#2563eb">Blue</button>
+                  <button type="button" class="btn btn-sm sketch-color-btn ${activeColor === "#dc2626" ? "active" : ""}" data-sketch-q="${escapeHtml(q.id)}" data-sketch-color="#dc2626">Red</button>
+                  <button type="button" class="btn btn-sm" data-sketch-clear="${escapeHtml(q.id)}">Clear</button>
+                </div>
+              </div>
+              <canvas class="sketch-canvas" data-sketch-canvas="${escapeHtml(q.id)}" width="760" height="300"></canvas>
+            </div>
+          `
+          : "";
+
         return `
           <article class="paper-question-card">
             <div class="paper-q-head">
               <div>
-                <h3 class="paper-q-title">Question ${q.number}: ${escapeHtml(q.title)}</h3>
+                <h3 class="paper-q-title">Question ${qNum}: ${renderBilingual(q.title)}</h3>
                 <div style="margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap;">
-                  <span class="badge badge-ok">${escapeHtml(q.topic)}</span>
+                  <span class="badge badge-ok">${renderBilingual(q.topic)}</span>
                   ${q.type === "graph" ? `<span class="badge badge-soon">Includes Graph / Sketch</span>` : ""}
                 </div>
               </div>
@@ -833,14 +1089,14 @@
               </div>
             </div>
 
-            <p class="paper-q-stem">${renderRichText(q.stem)}</p>
+            <p class="paper-q-stem">${renderBilingual(q.stem)}</p>
 
             ${
               q.diagramSvg
                 ? `
                   <figure class="svg-figure" style="margin: 0 0 14px;">
                     ${q.diagramSvg}
-                    ${q.diagramCaption ? `<figcaption class="svg-caption">${escapeHtml(q.diagramCaption)}</figcaption>` : ""}
+                    ${q.diagramCaption ? `<figcaption class="svg-caption">${renderBilingual(q.diagramCaption)}</figcaption>` : ""}
                   </figure>
                 `
                 : ""
@@ -848,25 +1104,27 @@
 
             <ul class="paper-parts">${partsHtml}</ul>
 
-            <details class="paper-solution-details">
+            ${sketchPadHtml}
+
+            <details class="paper-solution-details" data-persist-id="sol-${escapeHtml(q.id)}">
               <summary>Show Marking Scheme &amp; Step-by-Step Solution</summary>
               <div class="paper-solution-body">
                 <ol>
-                  ${(q.solution?.steps || []).map(st => `<li>${renderRichText(st)}</li>`).join("")}
+                  ${(q.solution?.steps || []).map(st => `<li>${renderBilingual(st)}</li>`).join("")}
                 </ol>
                 ${
                   q.solution?.diagramSvg
                     ? `
                       <figure class="svg-figure" style="margin: 12px 0;">
                         ${q.solution.diagramSvg}
-                        ${q.solution.diagramCaption ? `<figcaption class="svg-caption">${escapeHtml(q.solution.diagramCaption)}</figcaption>` : ""}
+                        ${q.solution.diagramCaption ? `<figcaption class="svg-caption">${renderBilingual(q.solution.diagramCaption)}</figcaption>` : ""}
                       </figure>
                     `
                     : ""
                 }
                 ${
                   q.solution?.finalAnswer
-                    ? `<div style="padding-top: 10px; border-top: 1px solid var(--border); font-weight: 600;">Key Answers: ${renderRichText(q.solution.finalAnswer)}</div>`
+                    ? `<div style="padding-top: 10px; border-top: 1px solid var(--border); font-weight: 600;">Key Answers: ${renderBilingual(q.solution.finalAnswer)}</div>`
                     : ""
                 }
               </div>
@@ -876,11 +1134,15 @@
       })
       .join("");
 
+    const timerWarningCls = paperSecondsLeft > 0 && paperSecondsLeft < 600 ? "timer-warning" : "";
+    const timerExpiredCls = paperSecondsLeft <= 0 ? "timer-expired" : "";
+    const timerStateCls = `${timerWarningCls} ${timerExpiredCls}`.trim();
+
     return `
       <div class="paper-header-card">
         <div class="paper-header-top">
           <div>
-            <h2 style="margin: 0 0 4px; font-size: 1.2rem;">${escapeHtml(paper.title)}</h2>
+            <h2 style="margin: 0 0 4px; font-size: 1.2rem;">${renderBilingual(paper.title)}</h2>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
               <span class="badge badge-ok">${paper.totalMarks || 100} Marks Total</span>
               <span class="badge badge-neutral">Time Allowed: ${paper.durationMinutes || 120} min</span>
@@ -888,18 +1150,21 @@
             </div>
           </div>
           <div class="toolbar-group">
-            <div class="paper-timer-box">
-              <span id="paperTimerDisplay">${formatTimer(paperSecondsLeft)}</span>
+            <div class="paper-timer-box ${timerStateCls}">
+              <span id="paperTimerDisplay" class="${timerStateCls}">${formatTimer(paperSecondsLeft)}</span>
               <button id="paperTimerToggle" type="button" class="btn btn-sm btn-primary">${paperTimerRunning ? "Pause" : "Start Timer"}</button>
               <button id="paperTimerReset" type="button" class="btn btn-sm">Reset</button>
             </div>
+            <button id="paperScoreReset" type="button" class="btn btn-sm">Reset Score</button>
             <button id="paperToggleAllSol" type="button" class="btn btn-sm">Toggle All Solutions</button>
             <button id="printPaperBtn" type="button" class="btn btn-sm">Print Paper</button>
           </div>
         </div>
-        <p class="paper-instructions">${escapeHtml(paper.instructions || "")}</p>
+        <p class="paper-instructions">${renderBilingual(paper.instructions || "")}</p>
       </div>
 
+      ${usefulInfoHtml}
+      ${deductionHtml}
       ${mcqHtml}
       ${writtenHtml}
     `;
@@ -1072,12 +1337,152 @@
     bindEvents();
   }
 
+  function initSketchPads() {
+    document.querySelectorAll(".sketch-canvas[data-sketch-canvas]").forEach(canvas => {
+      const qid = canvas.dataset.sketchCanvas;
+      if (!qid || typeof canvas.getContext !== "function") return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      if (paperSketches[qid]) {
+        const img = new Image();
+        img.onload = () => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        };
+        img.src = paperSketches[qid];
+      }
+
+      let drawing = false;
+      const getPos = evt => {
+        const rect = canvas.getBoundingClientRect();
+        const pt = evt.touches && evt.touches[0] ? evt.touches[0] : evt;
+        const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+        const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+        return {
+          x: ((pt.clientX || 0) - rect.left) * scaleX,
+          y: ((pt.clientY || 0) - rect.top) * scaleY
+        };
+      };
+
+      const startDraw = evt => {
+        if (evt.button !== undefined && evt.button !== 0) return;
+        drawing = true;
+        const pos = getPos(evt);
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y);
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = sketchColors[qid] || "#0f172a";
+        ctx.lineTo(pos.x + 0.01, pos.y + 0.01);
+        ctx.stroke();
+        if (evt.pointerId !== undefined && typeof canvas.setPointerCapture === "function") {
+          try {
+            canvas.setPointerCapture(evt.pointerId);
+          } catch {
+            // Ignore capture errors
+          }
+        }
+      };
+
+      const moveDraw = evt => {
+        if (!drawing) return;
+        if (evt.cancelable) evt.preventDefault();
+        const pos = getPos(evt);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+      };
+
+      const endDraw = () => {
+        if (!drawing) return;
+        drawing = false;
+        ctx.closePath();
+        try {
+          paperSketches[qid] = canvas.toDataURL("image/png");
+        } catch {
+          // Ignore canvas export errors
+        }
+      };
+
+      if ("PointerEvent" in window) {
+        canvas.addEventListener("pointerdown", startDraw);
+        canvas.addEventListener("pointermove", moveDraw);
+        canvas.addEventListener("pointerup", endDraw);
+        canvas.addEventListener("pointercancel", endDraw);
+      } else {
+        canvas.addEventListener("mousedown", startDraw);
+        canvas.addEventListener("mousemove", moveDraw);
+        canvas.addEventListener("mouseup", endDraw);
+        canvas.addEventListener("mouseleave", endDraw);
+        canvas.addEventListener("touchstart", startDraw, { passive: true });
+        canvas.addEventListener("touchmove", moveDraw, { passive: false });
+        canvas.addEventListener("touchend", endDraw);
+        canvas.addEventListener("touchcancel", endDraw);
+      }
+
+      document.querySelectorAll(`.sketch-color-btn[data-sketch-q="${CSS.escape(qid)}"]`).forEach(btn => {
+        btn.addEventListener("click", () => {
+          sketchColors[qid] = btn.dataset.sketchColor || "#0f172a";
+          document.querySelectorAll(`.sketch-color-btn[data-sketch-q="${CSS.escape(qid)}"]`).forEach(b => {
+            b.classList.toggle("active", b === btn);
+          });
+        });
+      });
+
+      const clearBtn = document.querySelector(`[data-sketch-clear="${CSS.escape(qid)}"]`);
+      if (clearBtn) {
+        clearBtn.addEventListener("click", () => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          delete paperSketches[qid];
+        });
+      }
+    });
+  }
+
+  function bindPaperMcqCardEvents(cardEl) {
+    if (!cardEl) return;
+    cardEl.querySelectorAll("[data-paper-mcq]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const qid = btn.dataset.paperMcq;
+        const optIdx = Number(btn.dataset.optIdx);
+        paperMcqPicked[qid] = optIdx;
+        const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
+        const paper = studyMod.practicePaper;
+        const mcq = normalizeMcqSection(paper);
+        const qIdx = mcq.items.findIndex(item => item.id === qid);
+        const q = qIdx >= 0 ? mcq.items[qIdx] : null;
+        if (q) {
+          paperScores[qid] = optIdx === q.correctIndex ? q.marks : 0;
+        }
+        savePaperState();
+
+        // Update ONLY this MCQ card & score badge incrementally (preserving canvases & open <details>)
+        const targetCard = document.querySelector(`.paper-question-card[data-paper-mcq-card="${CSS.escape(qid)}"]`);
+        if (targetCard && q) {
+          targetCard.innerHTML = renderMcqCardInner(q, qIdx);
+          bindPaperMcqCardEvents(targetCard);
+        }
+        const badge = document.getElementById("paperTotalScoreBadge");
+        if (badge && paper) {
+          badge.textContent = `Your Self-Score: ${getScopedPaperScore(paper)} / ${paper.totalMarks || 100}`;
+        }
+      });
+    });
+  }
+
   function bindEvents() {
     // Tab switching
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
-        activeTab = btn.dataset.tab;
-        renderPage();
+        const nextTab = btn.dataset.tab;
+        if (nextTab !== activeTab) {
+          if (activeTab === "paper" && nextTab !== "paper") {
+            stopPaperTimer();
+          }
+          activeTab = nextTab;
+          renderPage();
+        }
       });
     });
 
@@ -1190,20 +1595,26 @@
     if (timerToggle) {
       timerToggle.addEventListener("click", () => {
         if (paperTimerRunning) {
-          clearInterval(paperTimerInterval);
-          paperTimerRunning = false;
+          stopPaperTimer();
           timerToggle.textContent = "Start Timer";
         } else {
+          if (paperSecondsLeft === null || paperSecondsLeft <= 0) {
+            const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
+            paperSecondsLeft = ((studyMod.practicePaper && studyMod.practicePaper.durationMinutes) || 120) * 60;
+            updateTimerDisplay();
+          }
           paperTimerRunning = true;
           timerToggle.textContent = "Pause";
           paperTimerInterval = setInterval(() => {
             if (paperSecondsLeft > 0) {
               paperSecondsLeft -= 1;
-              const disp = document.getElementById("paperTimerDisplay");
-              if (disp) disp.textContent = formatTimer(paperSecondsLeft);
-            } else {
-              clearInterval(paperTimerInterval);
-              paperTimerRunning = false;
+            }
+            updateTimerDisplay();
+            if (paperSecondsLeft <= 0) {
+              paperSecondsLeft = 0;
+              stopPaperTimer();
+              const btnNow = document.getElementById("paperTimerToggle");
+              if (btnNow) btnNow.textContent = "Start Timer";
             }
           }, 1000);
         }
@@ -1213,11 +1624,29 @@
     const timerReset = document.getElementById("paperTimerReset");
     if (timerReset) {
       timerReset.addEventListener("click", () => {
-        clearInterval(paperTimerInterval);
-        paperTimerRunning = false;
+        stopPaperTimer();
         const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
         paperSecondsLeft = ((studyMod.practicePaper && studyMod.practicePaper.durationMinutes) || 120) * 60;
+        const btnNow = document.getElementById("paperTimerToggle");
+        if (btnNow) btnNow.textContent = "Start Timer";
+        updateTimerDisplay();
+      });
+    }
+
+    const scoreReset = document.getElementById("paperScoreReset");
+    if (scoreReset) {
+      scoreReset.addEventListener("click", () => {
+        Object.keys(paperScores).forEach(k => delete paperScores[k]);
+        Object.keys(paperMcqPicked).forEach(k => delete paperMcqPicked[k]);
+        savePaperState();
+        const openIds = new Set();
+        document.querySelectorAll("#panel-paper details[data-persist-id]").forEach(d => {
+          if (d.open) openIds.add(d.dataset.persistId);
+        });
         renderPage();
+        document.querySelectorAll("#panel-paper details[data-persist-id]").forEach(d => {
+          if (openIds.has(d.dataset.persistId)) d.open = true;
+        });
       });
     }
 
@@ -1238,30 +1667,26 @@
     document.querySelectorAll("[data-score-q]").forEach(inp => {
       inp.addEventListener("input", e => {
         const qid = e.target.dataset.scoreQ;
-        const max = Number(e.target.max) || 100;
-        const val = Math.max(0, Math.min(max, Number(e.target.value) || 0));
-        paperScores[qid] = e.target.value === "" ? 0 : val;
-        const total = Object.values(paperScores).reduce((a, b) => a + (Number(b) || 0), 0);
+        if (e.target.value.trim() === "") {
+          delete paperScores[qid];
+        } else {
+          const max = Number(e.target.max) || 100;
+          const parsed = Number(e.target.value);
+          const val = Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(max, parsed));
+          paperScores[qid] = val;
+        }
+        savePaperState();
         const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
-        const maxTotal = studyMod.practicePaper?.totalMarks || 100;
+        const paper = studyMod.practicePaper;
+        const total = getScopedPaperScore(paper);
+        const maxTotal = paper?.totalMarks || 100;
         const badge = document.getElementById("paperTotalScoreBadge");
         if (badge) badge.textContent = `Your Self-Score: ${total} / ${maxTotal}`;
       });
     });
 
-    document.querySelectorAll("[data-paper-mcq]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const qid = btn.dataset.paperMcq;
-        const optIdx = Number(btn.dataset.optIdx);
-        paperMcqPicked[qid] = optIdx;
-        const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
-        const q = (studyMod.practicePaper?.mcqSection || []).find(item => item.id === qid);
-        if (q) {
-          paperScores[qid] = optIdx === q.answerIndex ? q.marks : 0;
-        }
-        renderPage();
-      });
-    });
+    bindPaperMcqCardEvents(document.getElementById("panel-paper"));
+    initSketchPads();
 
     // Formula Sheet filters & search
     document.querySelectorAll("[data-formula-topic]").forEach(btn => {
@@ -1353,7 +1778,9 @@
   }
 
   // Boot
+  window.addEventListener("beforeunload", stopPaperTimer);
   initTheme();
   initSwitcher();
+  loadPaperState();
   renderPage();
 })();
