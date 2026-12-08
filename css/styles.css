@@ -1224,6 +1224,346 @@ button, select, input {
   }
 }
 
+/* ==========================================================================
+   Detailed Notes & Written Practice Paper Tabs
+   ========================================================================== */
+
+.note-chapter {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  margin-bottom: 18px;
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  scroll-margin-top: 84px;
+}
+
+.note-chapter summary {
+  list-style: none;
+  padding: 18px 22px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+}
+
+.note-chapter summary::-webkit-details-marker {
+  display: none;
+}
+
+.note-chapter[open] summary {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.note-chapter-title {
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.note-chapter-sub {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.note-body {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.note-block h4 {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+}
+
+.note-block p {
+  margin: 0 0 10px;
+  font-size: 0.94rem;
+  color: var(--text);
+  line-height: 1.68;
+}
+
+.note-block p:last-child {
+  margin-bottom: 0;
+}
+
+.note-block ol, .note-block ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+.note-block li + li {
+  margin-top: 6px;
+}
+
+.svg-figure {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 16px;
+  text-align: center;
+  overflow-x: auto;
+}
+
+.svg-figure svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.svg-caption {
+  margin-top: 10px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.worked-example-box {
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  border-left: 4px solid var(--primary);
+  border-radius: var(--radius-sm);
+  padding: 16px 18px;
+}
+
+.worked-example-box h4 {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: var(--primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.worked-example-problem {
+  font-weight: 600;
+  margin-bottom: 10px;
+  font-size: 0.93rem;
+}
+
+.worked-example-steps {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+.worked-example-steps li + li {
+  margin-top: 6px;
+}
+
+.worked-example-answer {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--primary-border);
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.traps-box {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  border-left: 4px solid var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 14px 18px;
+}
+
+.traps-box h4 {
+  margin: 0 0 8px;
+  font-size: 0.88rem;
+  color: var(--danger);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.traps-box ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.89rem;
+}
+
+.traps-box li + li {
+  margin-top: 5px;
+}
+
+/* Written Practice Paper */
+.paper-header-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.paper-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.paper-timer-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.paper-instructions {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+.paper-section-banner {
+  margin: 22px 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border-left: 4px solid var(--primary);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.paper-question-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 22px 24px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm);
+  break-inside: avoid;
+}
+
+.paper-q-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.paper-q-title {
+  margin: 0;
+  font-size: 1.04rem;
+  font-weight: 700;
+}
+
+.paper-q-stem {
+  margin: 0 0 14px;
+  font-size: 0.94rem;
+  line-height: 1.65;
+}
+
+.paper-parts {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.paper-part-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 0.93rem;
+  line-height: 1.6;
+}
+
+.paper-part-label {
+  font-weight: 700;
+  min-width: 28px;
+  color: var(--primary);
+}
+
+.paper-part-marks {
+  margin-left: auto;
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.paper-solution-details {
+  margin-top: 14px;
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  overflow: hidden;
+}
+
+.paper-solution-details summary {
+  padding: 11px 14px;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--success);
+  cursor: pointer;
+}
+
+.paper-solution-body {
+  padding: 14px 18px;
+  background: var(--surface);
+  border-top: 1px solid var(--success-border);
+  font-size: 0.91rem;
+  line-height: 1.65;
+}
+
+.paper-solution-body ol {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
+.paper-solution-body li + li {
+  margin-top: 6px;
+}
+
+.score-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.score-input {
+  width: 58px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
 /* Empty State */
 .empty-state {
   text-align: center;

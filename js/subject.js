@@ -17,14 +17,20 @@
   const subjectId = params.get("id") || (subjects[0] && subjects[0].id);
   const subject = subjects.find(s => s.id === subjectId);
 
-  let activeTab = "slides"; // "slides" | "summary" | "formulas" | "exercises"
+  let activeTab = "slides"; // "slides" | "summary" | "notes" | "formulas" | "paper" | "exercises"
   let selectedSlideId = null;
   let slideCategory = "All";
   let slideQuery = "";
+  let notesQuery = "";
   let formulaTopic = "All";
   let formulaQuery = "";
   let exerciseFilter = "all"; // "all" | "review" | "mastered"
   let summaryQuery = "";
+  let paperTimerInterval = null;
+  let paperSecondsLeft = null;
+  let paperTimerRunning = false;
+  const paperScores = {}; // { [questionId]: number }
+  const paperMcqPicked = {}; // { [questionId]: optIdx }
   const mcqAttempted = {}; // { [questionId]: selectedIndex }
   const flashcardRevealed = {}; // { [questionId]: boolean }
 
@@ -48,6 +54,41 @@
       }
     }
     return `<span class="formula-math-fallback">${escapeHtml(tex)}</span>`;
+  }
+
+  // Renders prose containing $$display math$$ and $inline math$ with KaTeX safely
+  function renderRichText(text) {
+    const raw = String(text ?? "");
+    const tokens = [];
+    // Extract display math $$...$$ first, then inline $...$
+    let processed = raw.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
+      const idx = tokens.length;
+      tokens.push({ tex: tex.trim(), display: true });
+      return `@@MATH_${idx}@@`;
+    });
+    processed = processed.replace(/\$([^$\n]+?)\$/g, (_, tex) => {
+      const idx = tokens.length;
+      tokens.push({ tex: tex.trim(), display: false });
+      return `@@MATH_${idx}@@`;
+    });
+    let safe = escapeHtml(processed);
+    // Support simple **bold** formatting
+    safe = safe.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    // Restore rendered LaTeX tokens
+    safe = safe.replace(/@@MATH_(\d+)@@/g, (_, idxStr) => {
+      const tok = tokens[Number(idxStr)];
+      return tok ? renderLatex(tok.tex, tok.display) : "";
+    });
+    return safe;
+  }
+
+  function formatTimer(totalSec) {
+    const s = Math.max(0, Math.floor(totalSec));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    const pad = n => String(n).padStart(2, "0");
+    return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
   }
 
   function initSwitcher() {
@@ -133,7 +174,10 @@
   function renderTabsBar() {
     const slideCount = (subject.slides || []).length;
     const summaryCount = (subject.summary?.sections || []).length;
+    const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
+    const notesCount = (studyMod.detailedNotes || []).length;
     const formulaCount = ((window.SUBJECT_FORMULAS && window.SUBJECT_FORMULAS[subject.id]) || []).length;
+    const paperCount = (studyMod.practicePaper?.questions || []).length + (studyMod.practicePaper?.mcqSection?.length || 0);
     const exCount = (subject.exercises || []).length;
 
     return `
@@ -144,11 +188,17 @@
         <button class="tab-btn ${activeTab === "summary" ? "active" : ""}" data-tab="summary" type="button">
           AI Summary <span class="tab-count">${summaryCount}</span>
         </button>
+        <button class="tab-btn ${activeTab === "notes" ? "active" : ""}" data-tab="notes" type="button">
+          Detailed Notes <span class="tab-count">${notesCount}</span>
+        </button>
         <button class="tab-btn ${activeTab === "formulas" ? "active" : ""}" data-tab="formulas" type="button">
           Formula Sheet <span class="tab-count">${formulaCount}</span>
         </button>
+        <button class="tab-btn ${activeTab === "paper" ? "active" : ""}" data-tab="paper" type="button">
+          Practice Paper <span class="tab-count">${paperCount}</span>
+        </button>
         <button class="tab-btn ${activeTab === "exercises" ? "active" : ""}" data-tab="exercises" type="button">
-          Practice Exercises <span class="tab-count">${exCount}</span>
+          Quick Drills <span class="tab-count">${exCount}</span>
         </button>
       </div>
     `;
@@ -431,7 +481,142 @@
     `;
   }
 
-  // -------------------- TAB 3: FORMULA SHEET (LaTeX) --------------------
+  // -------------------- TAB 3: DETAILED STUDY NOTES --------------------
+  function renderDetailedNotesTab() {
+    const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
+    const chapters = studyMod.detailedNotes || [];
+    if (!chapters.length) {
+      return `
+        <div class="empty-state">
+          <h3>Detailed Notes coming soon</h3>
+          <p>In-depth concept notes, diagrams, and worked examples for this subject will appear here.</p>
+        </div>
+      `;
+    }
+
+    const nq = notesQuery.trim().toLowerCase();
+    const filtered = chapters.filter(ch => {
+      if (!nq) return true;
+      const blob = [
+        ch.title,
+        ch.subtitle,
+        ...(ch.concepts || []),
+        ...(ch.methodSteps || []),
+        ch.workedExample?.problem || "",
+        ...(ch.examTraps || [])
+      ]
+        .join(" ")
+        .toLowerCase();
+      return blob.includes(nq);
+    });
+
+    const tocHtml = filtered
+      .map(ch => `<li><a href="#${escapeHtml(ch.id)}">${escapeHtml(ch.title)}</a></li>`)
+      .join("");
+
+    const chaptersHtml = filtered.length
+      ? filtered
+          .map(
+            ch => `
+              <details class="note-chapter" id="${escapeHtml(ch.id)}" open>
+                <summary>
+                  <div>
+                    <div class="note-chapter-title">${escapeHtml(ch.title)}</div>
+                    ${ch.subtitle ? `<div class="note-chapter-sub">${escapeHtml(ch.subtitle)}</div>` : ""}
+                  </div>
+                  <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 500;">Toggle</span>
+                </summary>
+                <div class="note-body">
+                  ${
+                    ch.concepts && ch.concepts.length
+                      ? `
+                        <div class="note-block">
+                          <h4>Core Concepts &amp; Intuition</h4>
+                          ${ch.concepts.map(p => `<p>${renderRichText(p)}</p>`).join("")}
+                        </div>
+                      `
+                      : ""
+                  }
+                  ${
+                    ch.diagramSvg
+                      ? `
+                        <figure class="svg-figure" style="margin: 0;">
+                          ${ch.diagramSvg}
+                          ${ch.diagramCaption ? `<figcaption class="svg-caption">${escapeHtml(ch.diagramCaption)}</figcaption>` : ""}
+                        </figure>
+                      `
+                      : ""
+                  }
+                  ${
+                    ch.methodSteps && ch.methodSteps.length
+                      ? `
+                        <div class="note-block">
+                          <h4>Step-by-Step Solving Method</h4>
+                          <ol>${ch.methodSteps.map(s => `<li>${renderRichText(s)}</li>`).join("")}</ol>
+                        </div>
+                      `
+                      : ""
+                  }
+                  ${
+                    ch.workedExample
+                      ? `
+                        <div class="worked-example-box">
+                          <h4>Worked Example</h4>
+                          <div class="worked-example-problem">${renderRichText(ch.workedExample.problem)}</div>
+                          <ol class="worked-example-steps">
+                            ${(ch.workedExample.steps || []).map(st => `<li>${renderRichText(st)}</li>`).join("")}
+                          </ol>
+                          ${
+                            ch.workedExample.answer
+                              ? `<div class="worked-example-answer">Final Answer: ${renderRichText(ch.workedExample.answer)}</div>`
+                              : ""
+                          }
+                        </div>
+                      `
+                      : ""
+                  }
+                  ${
+                    ch.examTraps && ch.examTraps.length
+                      ? `
+                        <div class="traps-box">
+                          <h4>Common Exam Traps to Avoid</h4>
+                          <ul>${ch.examTraps.map(t => `<li>${renderRichText(t)}</li>`).join("")}</ul>
+                        </div>
+                      `
+                      : ""
+                  }
+                </div>
+              </details>
+            `
+          )
+          .join("")
+      : `<div class="empty-state">No detailed notes match "${escapeHtml(notesQuery)}".</div>`;
+
+    return `
+      <div class="summary-layout">
+        <aside class="toc-card">
+          <h3 class="toc-title">Chapters</h3>
+          <input
+            id="notesSearchInput"
+            class="input-control"
+            type="search"
+            value="${escapeHtml(notesQuery)}"
+            placeholder="Search detailed notes..."
+            style="width: 100%; margin-bottom: 12px;"
+          >
+          <ul class="toc-list">${tocHtml}</ul>
+          <div style="display: flex; gap: 6px; margin-top: 14px;">
+            <button id="notesExpandAllBtn" class="btn btn-sm" type="button" style="flex: 1;">Expand All</button>
+            <button id="notesCollapseAllBtn" class="btn btn-sm" type="button" style="flex: 1;">Collapse</button>
+          </div>
+          <button id="printNotesBtn" class="btn btn-sm" type="button" style="width: 100%; margin-top: 8px;">Print / Save PDF</button>
+        </aside>
+        <div>${chaptersHtml}</div>
+      </div>
+    `;
+  }
+
+  // -------------------- TAB 4: FORMULA SHEET (LaTeX) --------------------
   function renderFormulasTab() {
     const formulas = (window.SUBJECT_FORMULAS && window.SUBJECT_FORMULAS[subject.id]) || [];
     if (!formulas.length) {
@@ -540,7 +725,187 @@
     `;
   }
 
-  // -------------------- TAB 4: PRACTICE EXERCISES --------------------
+  // -------------------- TAB 5: WRITTEN PRACTICE PAPER --------------------
+  function renderPracticePaperTab() {
+    const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
+    const paper = studyMod.practicePaper;
+    if (!paper) {
+      return `
+        <div class="empty-state">
+          <h3>Practice Paper coming soon</h3>
+          <p>A full timed mock exam paper for this subject will appear here.</p>
+        </div>
+      `;
+    }
+
+    if (paperSecondsLeft === null) {
+      paperSecondsLeft = (paper.durationMinutes || 120) * 60;
+    }
+
+    const totalAchieved = Object.values(paperScores).reduce((a, b) => a + (Number(b) || 0), 0);
+
+    // Optional Section A (MCQs — ONLY for PHYS 1003)
+    let mcqHtml = "";
+    if (paper.mcqSection && paper.mcqSection.length) {
+      const mcqCards = paper.mcqSection
+        .map((q, idx) => {
+          const picked = paperMcqPicked[q.id];
+          const hasPicked = picked !== undefined;
+          const opts = (q.options || [])
+            .map((opt, optIdx) => {
+              let cls = "mcq-option";
+              if (hasPicked) {
+                if (optIdx === q.answerIndex) cls += " correct";
+                else if (optIdx === picked) cls += " wrong";
+              }
+              return `
+                <button type="button" class="${cls}" data-paper-mcq="${escapeHtml(q.id)}" data-opt-idx="${optIdx}">
+                  <strong>${String.fromCharCode(65 + optIdx)}.</strong> ${renderRichText(opt)}
+                </button>
+              `;
+            })
+            .join("");
+
+          return `
+            <article class="paper-question-card">
+              <div class="paper-q-head">
+                <h3 class="paper-q-title">A${idx + 1}. ${escapeHtml(q.topic)}</h3>
+                <span class="badge badge-neutral">${q.marks} marks</span>
+              </div>
+              <p class="paper-q-stem">${renderRichText(q.question)}</p>
+              <div class="mcq-options">${opts}</div>
+              ${
+                hasPicked && q.explanation
+                  ? `<div class="explanation-box"><strong>Solution:</strong> ${renderRichText(q.explanation)}</div>`
+                  : ""
+              }
+            </article>
+          `;
+        })
+        .join("");
+
+      mcqHtml = `
+        <div class="paper-section-banner">Section A: Multiple-Choice Questions (${paper.mcqMarks || 24} Marks)</div>
+        ${mcqCards}
+        <div class="paper-section-banner">Section B: Written Calculation &amp; Sketching Questions (${(paper.totalMarks || 100) - (paper.mcqMarks || 24)} Marks)</div>
+      `;
+    }
+
+    const writtenHtml = (paper.questions || [])
+      .map(q => {
+        const curScore = paperScores[q.id] ?? "";
+        const partsHtml = (q.parts || [])
+          .map(
+            p => `
+              <li class="paper-part-item">
+                <span class="paper-part-label">${escapeHtml(p.label)}</span>
+                <span style="flex: 1;">${renderRichText(p.text)}</span>
+                <span class="paper-part-marks">[${p.marks} marks]</span>
+              </li>
+            `
+          )
+          .join("");
+
+        return `
+          <article class="paper-question-card">
+            <div class="paper-q-head">
+              <div>
+                <h3 class="paper-q-title">Question ${q.number}: ${escapeHtml(q.title)}</h3>
+                <div style="margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap;">
+                  <span class="badge badge-ok">${escapeHtml(q.topic)}</span>
+                  ${q.type === "graph" ? `<span class="badge badge-soon">Includes Graph / Sketch</span>` : ""}
+                </div>
+              </div>
+              <div class="toolbar-group">
+                <span class="badge badge-neutral">${q.marks} Marks</span>
+                <label class="score-input-wrap">
+                  Score:
+                  <input
+                    type="number"
+                    min="0"
+                    max="${q.marks}"
+                    class="score-input"
+                    data-score-q="${escapeHtml(q.id)}"
+                    value="${escapeHtml(curScore)}"
+                    placeholder="—"
+                  > / ${q.marks}
+                </label>
+              </div>
+            </div>
+
+            <p class="paper-q-stem">${renderRichText(q.stem)}</p>
+
+            ${
+              q.diagramSvg
+                ? `
+                  <figure class="svg-figure" style="margin: 0 0 14px;">
+                    ${q.diagramSvg}
+                    ${q.diagramCaption ? `<figcaption class="svg-caption">${escapeHtml(q.diagramCaption)}</figcaption>` : ""}
+                  </figure>
+                `
+                : ""
+            }
+
+            <ul class="paper-parts">${partsHtml}</ul>
+
+            <details class="paper-solution-details">
+              <summary>Show Marking Scheme &amp; Step-by-Step Solution</summary>
+              <div class="paper-solution-body">
+                <ol>
+                  ${(q.solution?.steps || []).map(st => `<li>${renderRichText(st)}</li>`).join("")}
+                </ol>
+                ${
+                  q.solution?.diagramSvg
+                    ? `
+                      <figure class="svg-figure" style="margin: 12px 0;">
+                        ${q.solution.diagramSvg}
+                        ${q.solution.diagramCaption ? `<figcaption class="svg-caption">${escapeHtml(q.solution.diagramCaption)}</figcaption>` : ""}
+                      </figure>
+                    `
+                    : ""
+                }
+                ${
+                  q.solution?.finalAnswer
+                    ? `<div style="padding-top: 10px; border-top: 1px solid var(--border); font-weight: 600;">Key Answers: ${renderRichText(q.solution.finalAnswer)}</div>`
+                    : ""
+                }
+              </div>
+            </details>
+          </article>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="paper-header-card">
+        <div class="paper-header-top">
+          <div>
+            <h2 style="margin: 0 0 4px; font-size: 1.2rem;">${escapeHtml(paper.title)}</h2>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <span class="badge badge-ok">${paper.totalMarks || 100} Marks Total</span>
+              <span class="badge badge-neutral">Time Allowed: ${paper.durationMinutes || 120} min</span>
+              <span class="badge badge-done" id="paperTotalScoreBadge">Your Self-Score: ${totalAchieved} / ${paper.totalMarks || 100}</span>
+            </div>
+          </div>
+          <div class="toolbar-group">
+            <div class="paper-timer-box">
+              <span id="paperTimerDisplay">${formatTimer(paperSecondsLeft)}</span>
+              <button id="paperTimerToggle" type="button" class="btn btn-sm btn-primary">${paperTimerRunning ? "Pause" : "Start Timer"}</button>
+              <button id="paperTimerReset" type="button" class="btn btn-sm">Reset</button>
+            </div>
+            <button id="paperToggleAllSol" type="button" class="btn btn-sm">Toggle All Solutions</button>
+            <button id="printPaperBtn" type="button" class="btn btn-sm">Print Paper</button>
+          </div>
+        </div>
+        <p class="paper-instructions">${escapeHtml(paper.instructions || "")}</p>
+      </div>
+
+      ${mcqHtml}
+      ${writtenHtml}
+    `;
+  }
+
+  // -------------------- TAB 6: QUICK DRILLS --------------------
   function renderExercisesTab(state) {
     const exercises = subject.exercises || [];
     if (!exercises.length) {
@@ -690,8 +1055,14 @@
       <div class="tab-panel ${activeTab === "summary" ? "active" : ""}" id="panel-summary">
         ${activeTab === "summary" ? renderSummaryTab() : ""}
       </div>
+      <div class="tab-panel ${activeTab === "notes" ? "active" : ""}" id="panel-notes">
+        ${activeTab === "notes" ? renderDetailedNotesTab() : ""}
+      </div>
       <div class="tab-panel ${activeTab === "formulas" ? "active" : ""}" id="panel-formulas">
         ${activeTab === "formulas" ? renderFormulasTab() : ""}
+      </div>
+      <div class="tab-panel ${activeTab === "paper" ? "active" : ""}" id="panel-paper">
+        ${activeTab === "paper" ? renderPracticePaperTab() : ""}
       </div>
       <div class="tab-panel ${activeTab === "exercises" ? "active" : ""}" id="panel-exercises">
         ${activeTab === "exercises" ? renderExercisesTab(state) : ""}
@@ -779,6 +1150,118 @@
         document.querySelectorAll(".summary-section").forEach(d => (d.open = false));
       });
     }
+
+    // Detailed Notes controls
+    const notesInput = document.getElementById("notesSearchInput");
+    if (notesInput) {
+      notesInput.addEventListener("input", e => {
+        notesQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        renderPage();
+        const refocused = document.getElementById("notesSearchInput");
+        if (refocused) {
+          refocused.focus();
+          refocused.setSelectionRange(pos, pos);
+        }
+      });
+    }
+
+    const notesExpand = document.getElementById("notesExpandAllBtn");
+    if (notesExpand) {
+      notesExpand.addEventListener("click", () => {
+        document.querySelectorAll(".note-chapter").forEach(d => (d.open = true));
+      });
+    }
+
+    const notesCollapse = document.getElementById("notesCollapseAllBtn");
+    if (notesCollapse) {
+      notesCollapse.addEventListener("click", () => {
+        document.querySelectorAll(".note-chapter").forEach(d => (d.open = false));
+      });
+    }
+
+    const printNotesBtn = document.getElementById("printNotesBtn");
+    if (printNotesBtn) {
+      printNotesBtn.addEventListener("click", () => window.print());
+    }
+
+    // Practice Paper controls
+    const timerToggle = document.getElementById("paperTimerToggle");
+    if (timerToggle) {
+      timerToggle.addEventListener("click", () => {
+        if (paperTimerRunning) {
+          clearInterval(paperTimerInterval);
+          paperTimerRunning = false;
+          timerToggle.textContent = "Start Timer";
+        } else {
+          paperTimerRunning = true;
+          timerToggle.textContent = "Pause";
+          paperTimerInterval = setInterval(() => {
+            if (paperSecondsLeft > 0) {
+              paperSecondsLeft -= 1;
+              const disp = document.getElementById("paperTimerDisplay");
+              if (disp) disp.textContent = formatTimer(paperSecondsLeft);
+            } else {
+              clearInterval(paperTimerInterval);
+              paperTimerRunning = false;
+            }
+          }, 1000);
+        }
+      });
+    }
+
+    const timerReset = document.getElementById("paperTimerReset");
+    if (timerReset) {
+      timerReset.addEventListener("click", () => {
+        clearInterval(paperTimerInterval);
+        paperTimerRunning = false;
+        const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
+        paperSecondsLeft = ((studyMod.practicePaper && studyMod.practicePaper.durationMinutes) || 120) * 60;
+        renderPage();
+      });
+    }
+
+    const toggleAllSol = document.getElementById("paperToggleAllSol");
+    if (toggleAllSol) {
+      toggleAllSol.addEventListener("click", () => {
+        const list = Array.from(document.querySelectorAll(".paper-solution-details"));
+        const anyClosed = list.some(d => !d.open);
+        list.forEach(d => (d.open = anyClosed));
+      });
+    }
+
+    const printPaperBtn = document.getElementById("printPaperBtn");
+    if (printPaperBtn) {
+      printPaperBtn.addEventListener("click", () => window.print());
+    }
+
+    document.querySelectorAll("[data-score-q]").forEach(inp => {
+      inp.addEventListener("input", e => {
+        const qid = e.target.dataset.scoreQ;
+        const max = Number(e.target.max) || 100;
+        const val = Math.max(0, Math.min(max, Number(e.target.value) || 0));
+        paperScores[qid] = e.target.value === "" ? 0 : val;
+        const total = Object.values(paperScores).reduce((a, b) => a + (Number(b) || 0), 0);
+        const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
+        const maxTotal = studyMod.practicePaper?.totalMarks || 100;
+        const badge = document.getElementById("paperTotalScoreBadge");
+        if (badge) badge.textContent = `Your Self-Score: ${total} / ${maxTotal}`;
+      });
+    });
+
+    document.querySelectorAll("[data-paper-mcq]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const qid = btn.dataset.paperMcq;
+        const optIdx = Number(btn.dataset.optIdx);
+        paperMcqPicked[qid] = optIdx;
+        const studyMod = (window.SUBJECT_STUDY && window.SUBJECT_STUDY[subject.id]) || {};
+        const q = (studyMod.practicePaper?.mcqSection || []).find(item => item.id === qid);
+        if (q) {
+          paperScores[qid] = optIdx === q.answerIndex ? q.marks : 0;
+        }
+        renderPage();
+      });
+    });
 
     // Formula Sheet filters & search
     document.querySelectorAll("[data-formula-topic]").forEach(btn => {
