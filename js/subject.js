@@ -180,7 +180,8 @@
     });
   }
 
-  // Renders simultaneous EN + Traditional Chinese bilingual values or plain strings
+  // Renders simultaneous EN + Traditional Chinese bilingual values or plain strings,
+  // always starting a new line whenever the language switches from English to Traditional Chinese.
   function renderBilingual(val, opts) {
     if (val === null || val === undefined || val === "") return "";
     if (typeof val === "string" || typeof val === "number") {
@@ -189,11 +190,14 @@
     if (typeof val === "object") {
       const en = val.en !== undefined && val.en !== null ? String(val.en) : "";
       const zh = val.zh !== undefined && val.zh !== null ? String(val.zh) : "";
-      const tag = opts && opts.block ? "div" : "span";
-      const cls = opts && opts.block ? "bilingual-block" : "bilingual-stack";
-      const enHtml = en ? `<span class="bilingual-en">${renderRichText(en)}</span>` : "";
-      const zhHtml = zh ? `<span class="bilingual-zh" lang="zh-Hant">${renderRichText(zh)}</span>` : "";
-      return `<${tag} class="${cls}">${enHtml}${zhHtml}</${tag}>`;
+      const isBlock = Boolean(opts && opts.block);
+      const wrapTag = isBlock ? "div" : "span";
+      const itemTag = isBlock ? "div" : "span";
+      const cls = isBlock ? "bilingual-block" : "bilingual-stack";
+      const enHtml = en ? `<${itemTag} class="bilingual-en">${renderRichText(en)}</${itemTag}>` : "";
+      const zhHtml = zh ? `<${itemTag} class="bilingual-zh" lang="zh-Hant">${renderRichText(zh)}</${itemTag}>` : "";
+      const sep = !isBlock && enHtml && zhHtml ? `<br class="bilingual-break">` : "";
+      return `<${wrapTag} class="${cls}">${enHtml}${sep}${zhHtml}</${wrapTag}>`;
     }
     return renderRichText(String(val));
   }
@@ -696,7 +700,7 @@
     });
 
     const tocHtml = filtered
-      .map(ch => `<li><a href="#${escapeHtml(ch.id)}">${renderBilingual(ch.title)}</a></li>`)
+      .map(ch => `<li><a href="#${escapeHtml(ch.id)}">${renderBilingual(ch.title, { block: true })}</a></li>`)
       .join("");
 
     const chaptersHtml = filtered.length
@@ -706,8 +710,8 @@
               <details class="note-chapter" id="${escapeHtml(ch.id)}" open>
                 <summary>
                   <div>
-                    <div class="note-chapter-title">${renderBilingual(ch.title)}</div>
-                    ${ch.subtitle ? `<div class="note-chapter-sub">${renderBilingual(ch.subtitle)}</div>` : ""}
+                    <div class="note-chapter-title">${renderBilingual(ch.title, { block: true })}</div>
+                    ${ch.subtitle ? `<div class="note-chapter-sub">${renderBilingual(ch.subtitle, { block: true })}</div>` : ""}
                   </div>
                   <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 500;">Toggle</span>
                 </summary>
@@ -717,7 +721,7 @@
                       ? `
                         <div class="note-block">
                           <h4>Core Concepts &amp; Intuition</h4>
-                          ${ch.concepts.map(p => `<p>${renderBilingual(p)}</p>`).join("")}
+                          ${ch.concepts.map(p => `<div class="note-concept-item">${renderBilingual(p, { block: true })}</div>`).join("")}
                         </div>
                       `
                       : ""
@@ -727,7 +731,7 @@
                       ? `
                         <figure class="svg-figure" style="margin: 0;">
                           ${ch.diagramSvg}
-                          ${ch.diagramCaption ? `<figcaption class="svg-caption">${renderBilingual(ch.diagramCaption)}</figcaption>` : ""}
+                          ${ch.diagramCaption ? `<figcaption class="svg-caption">${renderBilingual(ch.diagramCaption, { block: true })}</figcaption>` : ""}
                         </figure>
                       `
                       : ""
@@ -737,7 +741,7 @@
                       ? `
                         <div class="note-block">
                           <h4>Step-by-Step Solving Method</h4>
-                          <ol>${ch.methodSteps.map(s => `<li>${renderBilingual(s)}</li>`).join("")}</ol>
+                          <ol>${ch.methodSteps.map(s => `<li>${renderBilingual(s, { block: true })}</li>`).join("")}</ol>
                         </div>
                       `
                       : ""
@@ -747,13 +751,13 @@
                       ? `
                         <div class="worked-example-box">
                           <h4>Worked Example</h4>
-                          <div class="worked-example-problem">${renderBilingual(ch.workedExample.problem)}</div>
+                          <div class="worked-example-problem">${renderBilingual(ch.workedExample.problem, { block: true })}</div>
                           <ol class="worked-example-steps">
-                            ${(ch.workedExample.steps || []).map(st => `<li>${renderBilingual(st)}</li>`).join("")}
+                            ${(ch.workedExample.steps || []).map(st => `<li>${renderBilingual(st, { block: true })}</li>`).join("")}
                           </ol>
                           ${
                             ch.workedExample.answer
-                              ? `<div class="worked-example-answer">Final Answer: ${renderBilingual(ch.workedExample.answer)}</div>`
+                              ? `<div class="worked-example-answer"><div class="worked-example-answer-label">Final Answer:</div>${renderBilingual(ch.workedExample.answer, { block: true })}</div>`
                               : ""
                           }
                         </div>
@@ -765,7 +769,7 @@
                       ? `
                         <div class="traps-box">
                           <h4>Common Exam Traps to Avoid</h4>
-                          <ul>${ch.examTraps.map(t => `<li>${renderBilingual(t)}</li>`).join("")}</ul>
+                          <ul>${ch.examTraps.map(t => `<li>${renderBilingual(t, { block: true })}</li>`).join("")}</ul>
                         </div>
                       `
                       : ""

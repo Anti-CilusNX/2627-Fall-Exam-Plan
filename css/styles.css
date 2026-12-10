@@ -1275,14 +1275,16 @@ button, select, input {
   color: var(--primary);
 }
 
-.note-block p {
-  margin: 0 0 10px;
+.note-block p,
+.note-concept-item {
+  margin: 0 0 14px;
   font-size: 0.94rem;
   color: var(--text);
   line-height: 1.68;
 }
 
-.note-block p:last-child {
+.note-block p:last-child,
+.note-concept-item:last-child {
   margin-bottom: 0;
 }
 
@@ -1294,7 +1296,7 @@ button, select, input {
 }
 
 .note-block li + li {
-  margin-top: 6px;
+  margin-top: 10px;
 }
 
 .svg-figure,
@@ -1371,15 +1373,23 @@ button, select, input {
 }
 
 .worked-example-steps li + li {
-  margin-top: 6px;
+  margin-top: 10px;
 }
 
 .worked-example-answer {
-  margin-top: 10px;
+  margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--primary-border);
   font-weight: 600;
   font-size: 0.92rem;
+}
+
+.worked-example-answer-label {
+  margin-bottom: 4px;
+  color: var(--primary);
+  font-size: 0.86rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .traps-box {
@@ -1405,7 +1415,7 @@ button, select, input {
 }
 
 .traps-box li + li {
-  margin-top: 5px;
+  margin-top: 10px;
 }
 
 /* Written Practice Paper */
@@ -1624,14 +1634,18 @@ button, select, input {
 .bilingual-stack {
   display: inline-flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   vertical-align: top;
+}
+
+.bilingual-stack > .bilingual-break {
+  display: none;
 }
 
 .bilingual-block {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .bilingual-en {
@@ -1643,7 +1657,7 @@ button, select, input {
   font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Heiti TC", var(--font-sans);
   color: var(--text-secondary);
   font-size: 0.94em;
-  line-height: 1.62;
+  line-height: 1.65;
 }
 
 .note-chapter-title .bilingual-zh,
